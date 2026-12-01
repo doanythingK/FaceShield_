@@ -782,8 +782,7 @@ public partial class FramePreviewViewModel : ViewModelBase, IDisposable
         _lastDrawPoint = null;
         _maskUndo.Clear();
 
-        int generation = Interlocked.Increment(ref _manualFrameLoadGeneration);
-        await CancelManualFrameLoadAndWaitAsync();
+        int generation = await CancelManualFrameLoadAndWaitAsync();
         if (_disposed ||
             !ReferenceEquals(_session, session) ||
             generation != Volatile.Read(ref _manualFrameLoadGeneration) ||
@@ -912,7 +911,7 @@ public partial class FramePreviewViewModel : ViewModelBase, IDisposable
             Dispatcher.UIThread.Post(Clear);
     }
 
-    private async Task CancelManualFrameLoadAndWaitAsync()
+    private async Task<int> CancelManualFrameLoadAndWaitAsync()
     {
         int generation = Interlocked.Increment(ref _manualFrameLoadGeneration);
         CancellationTokenSource? cts =
@@ -928,7 +927,7 @@ public partial class FramePreviewViewModel : ViewModelBase, IDisposable
         ClearManualFrameLoadingState(generation);
 
         if (loadTask == null)
-            return;
+            return generation;
 
         try
         {
@@ -953,6 +952,8 @@ public partial class FramePreviewViewModel : ViewModelBase, IDisposable
                 loadTask);
             ClearManualFrameLoadingState(generation);
         }
+
+        return generation;
     }
 
     internal async Task StopManualOperationsAndWaitAsync()
