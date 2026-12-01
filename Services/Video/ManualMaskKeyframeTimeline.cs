@@ -673,6 +673,7 @@ internal static class ManualMaskKeyframeTimeline
             if (position < 0) return false;
             int sourceKeyframe = _keyframes[position];
             if (frameIndex == sourceKeyframe) return true;
+            if (!_keyframeHasCoverage[position]) return true;
             segment = _segments.FirstOrDefault(candidate => candidate.SourceKeyframe == sourceKeyframe);
             if (segment == null || !IsSegmentCurrent(segment) ||
                 frameIndex >= segment.EndExclusive || !HasAllSamples(segment, frameIndex))

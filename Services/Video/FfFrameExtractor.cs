@@ -58,11 +58,13 @@ namespace FaceShield.Services.Video
             MatchIndexedTimestamp
         }
 
+        private readonly object _statusSync = new();
+
         public string DecodeStatus
         {
             get
             {
-                lock (_sync)
+                lock (_statusSync)
                     return _decodeStatus;
             }
         }
@@ -71,7 +73,7 @@ namespace FaceShield.Services.Video
         {
             get
             {
-                lock (_sync)
+                lock (_statusSync)
                     return _decodeError;
             }
         }
@@ -80,7 +82,7 @@ namespace FaceShield.Services.Video
         {
             get
             {
-                lock (_sync)
+                lock (_statusSync)
                     return _decodeDiagnostics;
             }
         }
@@ -89,14 +91,14 @@ namespace FaceShield.Services.Video
         {
             get
             {
-                lock (_sync)
+                lock (_statusSync)
                     return _hardwareTransferFailed;
             }
         }
 
         private void UpdateDecodeStatus(string status, string? error = null)
         {
-            lock (_sync)
+            lock (_statusSync)
             {
                 _decodeStatus = status;
                 _decodeError = error;
@@ -110,7 +112,7 @@ namespace FaceShield.Services.Video
 
         private void UpdateDecodeDiagnostics(string diagnostics)
         {
-            lock (_sync)
+            lock (_statusSync)
                 _decodeDiagnostics = diagnostics;
         }
 

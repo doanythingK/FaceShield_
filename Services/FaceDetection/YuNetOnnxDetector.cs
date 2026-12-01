@@ -29,7 +29,7 @@ namespace FaceShield.Services.FaceDetection
             if (!File.Exists(_options.ModelPath))
                 throw new FileNotFoundException("YuNet ONNX model was not found.", _options.ModelPath);
 
-            var sessionOptions = new SessionOptions
+            using var sessionOptions = new SessionOptions
             {
                 GraphOptimizationLevel = _options.UseOrtOptimization
                     ? GraphOptimizationLevel.ORT_ENABLE_ALL

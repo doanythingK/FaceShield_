@@ -1,4 +1,4 @@
-// FILE: D:\WorkSpace\FaceShield\ViewModels\Workspace\FramePreviewViewModel.cs
+// FILE: ViewModels/Workspace/FramePreviewViewModel.cs
 using Avalonia;
 using Avalonia.Input;
 using Avalonia.Media.Imaging;
@@ -690,38 +690,51 @@ public partial class FramePreviewViewModel : ViewModelBase, IDisposable
 
         int stamp = Interlocked.Increment(ref _changeStamp);
 
-        var exactThumb = await session.Timeline.OnFrameChangingExactAsync(index);
-        if (_disposed || !ReferenceEquals(_session, session))
+        try
         {
-            exactThumb?.Dispose();
-            return;
-        }
+            var exactThumb = await session.Timeline.OnFrameChangingExactAsync(index);
+            if (_disposed || !ReferenceEquals(_session, session))
+            {
+                exactThumb?.Dispose();
+                return;
+            }
 
-        if (exactThumb != null)
+            if (exactThumb != null)
+            {
+                if (stamp == _changeStamp)
+                    SetPreviewBitmap(exactThumb, ownsBitmap: true);
+                else
+                    exactThumb.Dispose();
+            }
+
+            var exact = await session.Timeline.OnFrameChangedAsync(index);
+            if (_disposed || !ReferenceEquals(_session, session))
+            {
+                exact?.Dispose();
+                return;
+            }
+
+            if (exact == null || stamp != _changeStamp)
+            {
+                exact?.Dispose();
+                if (!_isPlaying && stamp == _changeStamp)
+                    await TryLoadExactFallbackAsync(session, index, stamp);
+                Debug.WriteLine($"[FramePreview] exact frame not available (frame={index}, stamp={stamp}).");
+                return;
+            }
+
+            ApplyExactFrame(exact, index, stamp);
+        }
+        catch (OperationCanceledException)
         {
-            if (stamp == _changeStamp)
-                SetPreviewBitmap(exactThumb, ownsBitmap: true);
-            else
-                exactThumb.Dispose();
         }
-
-        var exact = await session.Timeline.OnFrameChangedAsync(index);
-        if (_disposed || !ReferenceEquals(_session, session))
+        catch (ObjectDisposedException)
         {
-            exact?.Dispose();
-            return;
         }
-
-        if (exact == null || stamp != _changeStamp)
+        catch (Exception ex)
         {
-            exact?.Dispose();
-            if (!_isPlaying && stamp == _changeStamp)
-                await TryLoadExactFallbackAsync(session, index, stamp);
-            Debug.WriteLine($"[FramePreview] exact frame not available (frame={index}, stamp={stamp}).");
-            return;
+            Debug.WriteLine($"[FramePreview] OnFrameIndexChanged failed (frame={index}): {ex.Message}");
         }
-
-        ApplyExactFrame(exact, index, stamp);
     }
 
     internal async Task LoadManualFrameAsync(
@@ -769,7 +782,15 @@ public partial class FramePreviewViewModel : ViewModelBase, IDisposable
         _lastDrawPoint = null;
         _maskUndo.Clear();
 
+        int generation = Interlocked.Increment(ref _manualFrameLoadGeneration);
         await CancelManualFrameLoadAndWaitAsync();
+        if (_disposed ||
+            !ReferenceEquals(_session, session) ||
+            generation != Volatile.Read(ref _manualFrameLoadGeneration) ||
+            cancellationToken.IsCancellationRequested)
+        {
+            return;
+        }
 
         // Track the entire manual-load operation, not only the decoder Task.Run.
         // Shutdown must also wait for fallback exact-load and UI ownership transfer.
@@ -778,10 +799,14 @@ public partial class FramePreviewViewModel : ViewModelBase, IDisposable
         Task operationTask = operationCompletion.Task;
         Volatile.Write(ref _manualFrameLoadTask, operationTask);
 
-        int generation = Interlocked.Increment(ref _manualFrameLoadGeneration);
         var requestCts = CancellationTokenSource.CreateLinkedTokenSource(
             cancellationToken);
-        Interlocked.Exchange(ref _manualFrameLoadCts, requestCts);
+        var previousCts = Interlocked.Exchange(ref _manualFrameLoadCts, requestCts);
+        if (previousCts != null && !ReferenceEquals(previousCts, requestCts))
+        {
+            try { previousCts.Cancel(); }
+            catch (ObjectDisposedException) { }
+        }
 
         IsFrameLoading = true;
         FrameLoadingMessage = "프레임 불러오는 중...";
@@ -1003,7 +1028,20 @@ public partial class FramePreviewViewModel : ViewModelBase, IDisposable
         }
 
         int stamp = Interlocked.Increment(ref _changeStamp);
-        await TryLoadExactFallbackAsync(session, index, stamp);
+        try
+        {
+            await TryLoadExactFallbackAsync(session, index, stamp);
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (ObjectDisposedException)
+        {
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"[FramePreview] OnPlaybackStopped failed (frame={index}): {ex.Message}");
+        }
     }
 
     public void StartPlayback(

@@ -305,8 +305,9 @@ public unsafe sealed class MaskedVideoExporter
                         for (int x = fx0; x <= fx1; x++)
                         {
                             int idx = row + (x - px0);
-                            if (faceRadius > radiusMap[idx])
-                                radiusMap[idx] = (byte)faceRadius;
+                            byte clampedRadius = (byte)Math.Clamp(faceRadius, 0, byte.MaxValue);
+                            if (clampedRadius > radiusMap[idx])
+                                radiusMap[idx] = clampedRadius;
                         }
                     }
                 }
@@ -481,8 +482,9 @@ public unsafe sealed class MaskedVideoExporter
                 for (int x = fx0; x <= fx1; x++)
                 {
                     int idx = row + (x - px0);
-                    if (faceRadius > radiusMap[idx])
-                        radiusMap[idx] = (byte)faceRadius;
+                    byte clampedRadius = (byte)Math.Clamp(faceRadius, 0, byte.MaxValue);
+                    if (clampedRadius > radiusMap[idx])
+                        radiusMap[idx] = clampedRadius;
                 }
             }
         }

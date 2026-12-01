@@ -433,7 +433,7 @@ public partial class FramePreviewViewModel
             if (lifetimeStarted)
                 _endManualTrackingLifetime?.Invoke();
             completion.TrySetResult(true);
-            Interlocked.CompareExchange(ref _manualTrackingTask, null, operation);
+            _ = Interlocked.CompareExchange(ref _manualTrackingTask, null, operation);
             OnPropertyChanged(nameof(CanTrackSelectedManualTarget));
             if (!_disposed && _currentFrameIndex >= 0)
                 OnFrameIndexChanged(_currentFrameIndex);

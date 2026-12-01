@@ -150,15 +150,15 @@ public unsafe sealed class VideoExportService
         SwrContext* swr = null;
         AVAudioFifo* audioFifo = null;
 
-        AVPacket* pkt = ffmpeg.av_packet_alloc();
-        AVPacket* outPkt = ffmpeg.av_packet_alloc();
-        AVPacket* audioPkt = ffmpeg.av_packet_alloc();
-        AVFrame* frame = ffmpeg.av_frame_alloc();
-        AVFrame* bgra = ffmpeg.av_frame_alloc();
-        AVFrame* encFrame = ffmpeg.av_frame_alloc();
-        AVFrame* audioFrame = ffmpeg.av_frame_alloc();
-        AVFrame* audioConvFrame = ffmpeg.av_frame_alloc();
-        AVFrame* audioEncFrame = ffmpeg.av_frame_alloc();
+        AVPacket* pkt = null;
+        AVPacket* outPkt = null;
+        AVPacket* audioPkt = null;
+        AVFrame* frame = null;
+        AVFrame* bgra = null;
+        AVFrame* encFrame = null;
+        AVFrame* audioFrame = null;
+        AVFrame* audioConvFrame = null;
+        AVFrame* audioEncFrame = null;
 
         int videoStreamIndex = -1;
         int audioStreamIndex = -1;
@@ -221,6 +221,22 @@ public unsafe sealed class VideoExportService
 
         try
         {
+            pkt = ffmpeg.av_packet_alloc();
+            outPkt = ffmpeg.av_packet_alloc();
+            audioPkt = ffmpeg.av_packet_alloc();
+            frame = ffmpeg.av_frame_alloc();
+            bgra = ffmpeg.av_frame_alloc();
+            encFrame = ffmpeg.av_frame_alloc();
+            audioFrame = ffmpeg.av_frame_alloc();
+            audioConvFrame = ffmpeg.av_frame_alloc();
+            audioEncFrame = ffmpeg.av_frame_alloc();
+            if (pkt == null || outPkt == null || audioPkt == null ||
+                frame == null || bgra == null || encFrame == null ||
+                audioFrame == null || audioConvFrame == null || audioEncFrame == null)
+            {
+                throw new OutOfMemoryException("FFmpeg 패킷 또는 프레임 버퍼를 할당할 수 없습니다.");
+            }
+
             // ───────── input ─────────
             cancellationToken.ThrowIfCancellationRequested();
             inFmt = ffmpeg.avformat_alloc_context();
@@ -859,8 +875,10 @@ public unsafe sealed class VideoExportService
                 cancellationToken.ThrowIfCancellationRequested();
                 int readResult = ffmpeg.av_read_frame(inFmt, pkt);
                 cancellationToken.ThrowIfCancellationRequested();
-                if (readResult < 0)
+                if (readResult == ffmpeg.AVERROR_EOF)
                     break;
+                if (readResult < 0)
+                    VideoExportFfmpegDiagnostics.Throw(readResult);
                 VideoPresentationMetadataPolicy.EnsureContainerStructureSupported(inFmt);
                 if (copiedStreams.TryGetValue(pkt->stream_index, out StreamCopyState? copyState))
                 {
@@ -1639,7 +1657,7 @@ public unsafe sealed class VideoExportService
 
             if (outFmt != null)
             {
-                if ((outFmt->oformat->flags & ffmpeg.AVFMT_NOFILE) == 0 && outFmt->pb != null)
+                if (outFmt->oformat != null && (outFmt->oformat->flags & ffmpeg.AVFMT_NOFILE) == 0 && outFmt->pb != null)
                     _ = ffmpeg.avio_closep(&outFmt->pb);
                 ffmpeg.avformat_free_context(outFmt);
             }

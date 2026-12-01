@@ -434,6 +434,10 @@ namespace FaceShield.ViewModels.Pages
                 var dialog = new ErrorDialog(title, message);
                 await dialog.ShowDialog(owner);
             }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"[WorkspaceViewModel] 오류 대화상자 표시 실패: {ex.Message}");
+            }
             finally
             {
                 _operationLifetime.End();

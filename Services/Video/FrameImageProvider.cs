@@ -1,4 +1,4 @@
-// FILE: D:\WorkSpace\FaceShield\Services\Video\FrameImageProvider.cs
+// FILE: Services/Video/FrameImageProvider.cs
 using Avalonia.Media.Imaging;
 using System;
 using System.Collections.Concurrent;

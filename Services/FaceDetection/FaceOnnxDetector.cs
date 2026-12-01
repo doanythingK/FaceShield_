@@ -14,8 +14,6 @@ using FaceONNX;
 using FaceShield.Models.Analysis;
 using FaceShield.Services.Analysis;
 using Microsoft.ML.OnnxRuntime;
-using SixLabors.ImageSharp;
-using SixLabors.ImageSharp.PixelFormats;
 
 namespace FaceShield.Services.FaceDetection
 {
@@ -84,7 +82,7 @@ namespace FaceShield.Services.FaceDetection
             float confidence = options.ConfidenceThreshold ?? defaults.Confidence;
             float nms = options.NmsThreshold ?? defaults.Nms;
 
-            var so = new SessionOptions
+            using var so = new SessionOptions
             {
                 GraphOptimizationLevel = options.UseOrtOptimization
                     ? GraphOptimizationLevel.ORT_ENABLE_ALL
@@ -187,14 +185,6 @@ namespace FaceShield.Services.FaceDetection
             var downscaledInput = ConvertToImageArrayFromBgraDownscaled(data, stride, width, height, ratio, useBilinear);
             preDownscaled.Stop();
             return DetectFaces(downscaledInput, preDownscaled.ElapsedMilliseconds);
-        }
-
-        public IReadOnlyList<FaceDetectionResult> DetectFaces(Image<Rgb24> img)
-        {
-            var pre = Stopwatch.StartNew();
-            var input = ConvertToImageArray(img);
-            pre.Stop();
-            return DetectFaces(input, pre.ElapsedMilliseconds);
         }
 
         private IReadOnlyList<FaceDetectionResult> DetectFaces(float[][,] input, long preMs)
@@ -716,79 +706,6 @@ namespace FaceShield.Services.FaceDetection
                     }
                 }
             }
-
-            return data;
-        }
-
-        internal static Image<Rgb24> ConvertToImageSharp(WriteableBitmap bmp)
-        {
-            var w = bmp.PixelSize.Width;
-            var h = bmp.PixelSize.Height;
-            var img = new Image<Rgb24>(w, h);
-
-            using var fb = bmp.Lock();
-
-            unsafe
-            {
-                byte* src = (byte*)fb.Address;
-                int stride = fb.RowBytes;
-
-                img.ProcessPixelRows(rows =>
-                {
-                    for (int y = 0; y < h; y++)
-                    {
-                        var row = rows.GetRowSpan(y);
-                        byte* srcRow = src + y * stride;
-
-                        for (int x = 0; x < w; x++)
-                        {
-                            byte b = srcRow[x * 4 + 0];
-                            byte g = srcRow[x * 4 + 1];
-                            byte r = srcRow[x * 4 + 2];
-                            row[x] = new Rgb24(r, g, b);
-                        }
-                    }
-                });
-            }
-
-            return img;
-        }
-
-        private float[][,] ConvertToImageArray(Image<Rgb24> img)
-        {
-            int w = img.Width;
-            int h = img.Height;
-
-            if (_reusableBuffer == null || _bufferWidth != w || _bufferHeight != h)
-            {
-                _reusableBuffer = new float[3][,]
-                {
-                    new float[h, w],
-                    new float[h, w],
-                    new float[h, w]
-                };
-                _bufferWidth = w;
-                _bufferHeight = h;
-            }
-
-            var data = _reusableBuffer;
-
-            img.ProcessPixelRows(rows =>
-            {
-                for (int y = 0; y < h; y++)
-                {
-                    var row = rows.GetRowSpan(y);
-
-                    for (int x = 0; x < w; x++)
-                    {
-                        var p = row[x];
-                        // FaceONNX expects BGR channel order.
-                        data[0][y, x] = p.B / 255f;
-                        data[1][y, x] = p.G / 255f;
-                        data[2][y, x] = p.R / 255f;
-                    }
-                }
-            });
 
             return data;
         }

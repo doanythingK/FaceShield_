@@ -97,13 +97,17 @@ internal static class ManualMaskTrackingService
                         "현재 영역에 움직임을 검증할 영상 정보가 부족합니다. " +
                         "원본 프레임의 마스크는 유지됩니다. 위치를 직접 보정해 다음 구간을 시작해 주세요.");
                 components.Add(new Component { Source = box, Features = features });
+                double sourceX = Math.Clamp(box.X0 * toSourceX, 0.0, frameSize.Width);
+                double sourceY = Math.Clamp(box.Y0 * toSourceY, 0.0, frameSize.Height);
+                double sourceWidth = Math.Min(box.Width * toSourceX, frameSize.Width - sourceX);
+                double sourceHeight = Math.Min(box.Height * toSourceY, frameSize.Height - sourceY);
                 segment.Components.Add(new ManualMaskTrackComponent
                 {
                     ComponentIndex = segment.Components.Count,
-                    SourceBoundsX = box.X0 * toSourceX,
-                    SourceBoundsY = box.Y0 * toSourceY,
-                    SourceBoundsWidth = box.Width * toSourceX,
-                    SourceBoundsHeight = box.Height * toSourceY
+                    SourceBoundsX = sourceX,
+                    SourceBoundsY = sourceY,
+                    SourceBoundsWidth = sourceWidth,
+                    SourceBoundsHeight = sourceHeight
                 });
             }
 

@@ -1,4 +1,4 @@
-// FILE: D:\WorkSpace\FaceShield\Views\Workspace\FrameListView.axaml.cs
+// FILE: Views/Workspace/FrameListView.axaml.cs
 using Avalonia.Controls;
 using Avalonia.Input;
 using FaceShield.ViewModels.Workspace;
