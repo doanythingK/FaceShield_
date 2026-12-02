@@ -55,18 +55,8 @@ public partial class FramePreviewView : UserControl
     private void OnPointerMoved(object? sender, PointerEventArgs e)
     {
         UpdateBrushCursor(e);
-        var point = e.GetCurrentPoint(this);
         if (_isStrokeActive)
         {
-            if (e.Pointer.Type == PointerType.Mouse && !point.Properties.IsLeftButtonPressed)
-            {
-                ForceReleaseStrokeFromLastPoint();
-                _isStrokeActive = false;
-                _lastImagePoint = null;
-                e.Pointer.Capture(null);
-                return;
-            }
-
             if (!Forward(e, clampToImage: true))
             {
                 ForceReleaseStrokeFromLastPoint();
@@ -77,7 +67,7 @@ public partial class FramePreviewView : UserControl
             return;
         }
 
-        if (point.Properties.IsLeftButtonPressed && Forward(e, isPressed: true))
+        if (e.GetCurrentPoint(this).Properties.IsLeftButtonPressed && Forward(e, isPressed: true))
         {
             _isStrokeActive = true;
             CapturePointerToInputLayer(sender, e);
@@ -95,6 +85,16 @@ public partial class FramePreviewView : UserControl
             _lastImagePoint = null;
             e.Pointer.Capture(null);
             e.Handled = true;
+        }
+    }
+
+    private void OnPointerCaptureLost(object? sender, PointerCaptureLostEventArgs e)
+    {
+        if (_isStrokeActive)
+        {
+            ForceReleaseStrokeFromLastPoint();
+            _isStrokeActive = false;
+            _lastImagePoint = null;
         }
     }
 

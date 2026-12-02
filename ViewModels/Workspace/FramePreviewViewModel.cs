@@ -23,6 +23,8 @@ public partial class FramePreviewViewModel : ViewModelBase, IDisposable
     private WriteableBitmap? _frameBitmap;
     private WriteableBitmap? _maskBitmap;
     private WriteableBitmap? _previewBitmap;
+    private WriteableBitmap? _previewBackBuffer;
+    private Rect? _previousPreviewDirtyRect;
     private WriteableBitmap? _blurredFrame;
     private WriteableBitmap? _blurredSource;
     private int _blurredRadius;
@@ -123,6 +125,59 @@ public partial class FramePreviewViewModel : ViewModelBase, IDisposable
     internal ManualFrameIdentity? CurrentManualFrameIdentity =>
         _currentManualFrameIdentity;
 
+    private WriteableBitmap? AcquirePreviewRenderTarget(int width, int height, ref Rect? dirtyRect)
+    {
+        if (!_ownsPreviewBitmap ||
+            _previewBitmap == null ||
+            _previewBitmap.PixelSize.Width != width ||
+            _previewBitmap.PixelSize.Height != height)
+        {
+            ResetPreviewBackBuffer();
+            dirtyRect = null;
+            return null;
+        }
+
+        Rect? currentDirty = dirtyRect;
+        if (_previewBackBuffer == null ||
+            _previewBackBuffer.PixelSize.Width != width ||
+            _previewBackBuffer.PixelSize.Height != height)
+        {
+            ResetPreviewBackBuffer();
+            _previewBackBuffer = new WriteableBitmap(
+                new PixelSize(width, height),
+                new Vector(96, 96),
+                Avalonia.Platform.PixelFormat.Bgra8888,
+                Avalonia.Platform.AlphaFormat.Premul);
+            dirtyRect = null;
+        }
+        else if (currentDirty.HasValue && _previousPreviewDirtyRect.HasValue)
+        {
+            dirtyRect = currentDirty.Value.Union(_previousPreviewDirtyRect.Value);
+        }
+        else
+        {
+            dirtyRect = null;
+        }
+
+        _previousPreviewDirtyRect = currentDirty;
+        return _previewBackBuffer;
+    }
+
+    private void ResetPreviewBackBuffer()
+    {
+        var previous = _previewBackBuffer;
+        _previewBackBuffer = null;
+        _previousPreviewDirtyRect = null;
+        if (previous != null &&
+            !ReferenceEquals(previous, _previewBitmap) &&
+            !ReferenceEquals(previous, _frameBitmap) &&
+            !ReferenceEquals(previous, _maskBitmap) &&
+            !ReferenceEquals(previous, _blurredFrame))
+        {
+            previous.Dispose();
+        }
+    }
+
     private void SetPreviewBitmap(WriteableBitmap? value, bool ownsBitmap)
     {
         if (ReferenceEquals(_previewBitmap, value))
@@ -133,11 +188,31 @@ public partial class FramePreviewViewModel : ViewModelBase, IDisposable
         }
 
         var previous = _previewBitmap;
-        bool disposePrevious = _ownsPreviewBitmap &&
+        bool swappingWithBackBuffer =
+            ownsBitmap &&
+            value != null &&
+            ReferenceEquals(value, _previewBackBuffer) &&
+            _ownsPreviewBitmap &&
             previous != null &&
             !ReferenceEquals(previous, _frameBitmap) &&
             !ReferenceEquals(previous, _maskBitmap) &&
             !ReferenceEquals(previous, _blurredFrame);
+
+        if (swappingWithBackBuffer)
+        {
+            _previewBackBuffer = previous;
+            _previewBitmap = value;
+            _ownsPreviewBitmap = true;
+            OnPropertyChanged(nameof(PreviewBitmap));
+            return;
+        }
+
+        bool disposePrevious = _ownsPreviewBitmap &&
+            previous != null &&
+            !ReferenceEquals(previous, _frameBitmap) &&
+            !ReferenceEquals(previous, _maskBitmap) &&
+            !ReferenceEquals(previous, _blurredFrame) &&
+            !ReferenceEquals(previous, _previewBackBuffer);
 
         _previewBitmap = value;
         _ownsPreviewBitmap = ownsBitmap;
@@ -163,6 +238,7 @@ public partial class FramePreviewViewModel : ViewModelBase, IDisposable
 
         _manualPreviewCache.Reset();
         InvalidateTargetStaticOverlayCache();
+        ResetPreviewBackBuffer();
         ResetBlurredFrame();
     }
 
@@ -504,11 +580,15 @@ public partial class FramePreviewViewModel : ViewModelBase, IDisposable
         if (_manualMaskKeyframesEnabled || faces == null || faces.Count == 0 || _isDrawing)
         {
             EnsureBlurredFrame();
+            var target = AcquirePreviewRenderTarget(
+                _frameBitmap.PixelSize.Width,
+                _frameBitmap.PixelSize.Height,
+                ref dirtyRect);
             var preview = PreviewBlurProcessor.ComposeMaskedPreview(
                 _frameBitmap,
                 _blurredFrame!,
                 previewMask,
-                _ownsPreviewBitmap ? _previewBitmap : null,
+                target,
                 dirtyRect);
             SetPreviewBitmap(preview, ownsBitmap: true);
         }
@@ -2014,6 +2094,7 @@ public partial class FramePreviewViewModel : ViewModelBase, IDisposable
 
         SetPreviewBitmap(null, ownsBitmap: false);
         _manualPreviewCache.Reset();
+        ResetPreviewBackBuffer();
         ResetBlurredFrame();
         FrameBitmap = null;
         MaskBitmap = null;

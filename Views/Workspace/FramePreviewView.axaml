@@ -42,6 +42,7 @@
             PointerPressed="OnPointerPressed"
             PointerMoved="OnPointerMoved"
             PointerReleased="OnPointerReleased"
+            PointerCaptureLost="OnPointerCaptureLost"
             PointerExited="OnPointerExited">
             <Ellipse Name="BrushCursor"
                      Stroke="#FF64D2FF"

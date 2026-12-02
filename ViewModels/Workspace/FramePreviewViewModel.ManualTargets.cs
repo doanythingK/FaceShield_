@@ -260,12 +260,13 @@ public partial class FramePreviewViewModel
                 dirtyRect = null;
 
             EnsureBlurredFrame();
+            WriteableBitmap? target = AcquirePreviewRenderTarget(width, height, ref dirtyRect);
             WriteableBitmap result = PreviewBlurProcessor.ComposeMaskedPreviewWithOverlay(
                 _frameBitmap,
                 _blurredFrame!,
                 _maskBitmap,
                 _targetStaticOverlayAlpha,
-                _ownsPreviewBitmap ? _previewBitmap : null,
+                target,
                 dirtyRect);
             SetPreviewBitmap(result, ownsBitmap: true);
         }
