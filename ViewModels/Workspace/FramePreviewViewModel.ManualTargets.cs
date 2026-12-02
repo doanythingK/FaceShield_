@@ -25,6 +25,22 @@ public partial class FramePreviewViewModel
     private bool _replacingTargetMask;
     private bool _composingTargetPreview;
     private bool _manualTargetEventsAttached;
+    private byte[]? _targetStaticOverlayAlpha;
+    private int _targetStaticOverlayFrame = -1;
+    private Guid? _targetStaticOverlayTargetId;
+    private int _targetStaticOverlayWidth;
+    private int _targetStaticOverlayHeight;
+    private Services.Video.IFrameMaskProvider? _targetStaticOverlayProvider;
+
+    internal void InvalidateTargetStaticOverlayCache()
+    {
+        _targetStaticOverlayAlpha = null;
+        _targetStaticOverlayFrame = -1;
+        _targetStaticOverlayTargetId = null;
+        _targetStaticOverlayWidth = 0;
+        _targetStaticOverlayHeight = 0;
+        _targetStaticOverlayProvider = null;
+    }
 
     public ObservableCollection<ManualTargetChoice> ManualTargetChoices { get; } = new();
     public bool HasManualTargetWorkspace => _manualTargets != null;
@@ -108,7 +124,9 @@ public partial class FramePreviewViewModel
         Guid id = staged.CreateTarget();
         ManualOverlayWorkspaceStore.CommitIfUnchangedForVideo(
             videoPath, expected, staged.Snapshot());
+        staged.RecordPersistedSnapshot(staged.Snapshot());
         _manualTargets = staged;
+        InvalidateTargetStaticOverlayCache();
         ManualTargetChoice choice = new(id, $"수동 얼굴 {ManualTargetChoices.Count + 1}");
         ManualTargetChoices.Add(choice);
         _selectedManualTarget = choice;
@@ -139,8 +157,6 @@ public partial class FramePreviewViewModel
             ReplaceEditorWithSelectedTarget();
             OnPropertyChanged(nameof(CanTrackSelectedManualTarget));
         }
-        else if (e.PropertyName == nameof(PreviewBitmap) && !_composingTargetPreview)
-            ComposeTargetPreview();
         else if (e.PropertyName == nameof(CanTrackForward))
             OnPropertyChanged(nameof(CanTrackSelectedManualTarget));
     }
@@ -170,13 +186,14 @@ public partial class FramePreviewViewModel
             _maskUndo.Clear();
             _maskDirty = false;
             _hasDirtyRegion = false;
-            RefreshPreview(force: true);
+            InvalidateTargetStaticOverlayCache();
         }
         finally
         {
             _manualMaskKeyframeRefreshInProgress = false;
             _replacingTargetMask = false;
         }
+        ComposeTargetPreview(dirtyRect: null);
     }
 
     private void OnManualTargetMaskEdited(int frameIndex)
@@ -226,7 +243,7 @@ public partial class FramePreviewViewModel
         ComposeTargetPreview();
     }
 
-    private void ComposeTargetPreview()
+    private void ComposeTargetPreview(Rect? dirtyRect = null)
     {
         if (_composingTargetPreview || _replacingTargetMask || _disposed ||
             _manualTargets == null || _selectedManualTarget == null ||
@@ -238,50 +255,108 @@ public partial class FramePreviewViewModel
         {
             int width = _frameBitmap.PixelSize.Width;
             int height = _frameBitmap.PixelSize.Height;
-            int rowBytes = checked(width * 4);
-            byte[]? legacy = null;
-            if (_maskProvider is FrameMaskProvider provider)
-            {
-                using WriteableBitmap? exact = provider.GetFinalMask(_currentFrameIndex);
-                if (exact != null)
-                    legacy = ReadBitmap(exact, width, height);
-                if (ManualMaskKeyframeTimeline.TryCloneEffectiveManualMask(
-                        provider, _currentFrameIndex, out WriteableBitmap inherited))
-                {
-                    using (inherited)
-                    {
-                        byte[] more = ReadBitmap(inherited, width, height);
-                        legacy ??= new byte[checked(rowBytes * height)];
-                        UnionAlpha(legacy, more);
-                    }
-                }
-            }
-            var layers = new System.Collections.Generic.List<ManualOverlayMask>();
-            foreach (Guid id in _manualTargets.GetTargetIds())
-            {
-                if (id == _selectedManualTarget.Id ||
-                    !_manualTargets.TryResolveTargetMask(id, _currentFrameIndex,
-                        out ManualOverlayStoredKeyframe other))
-                    continue;
-                if (other.Width != width || other.Height != height)
-                    throw new InvalidOperationException("수동 얼굴 마스크 크기가 영상과 일치하지 않습니다.");
-                layers.Add(other.ToBgra(rowBytes));
-            }
-            layers.Add(new ManualOverlayMask(ReadBitmap(_maskBitmap, width, height), rowBytes));
-            byte[] output = new byte[checked(rowBytes * height)];
-            ManualOverlayMaskComposer.Compose(legacy, rowBytes, layers,
-                output, rowBytes, width, height);
-            using WriteableBitmap previewMask = ToBitmap(
-                new ManualOverlayStoredKeyframe(_currentFrameIndex, width, height,
-                    ExtractAlpha(output, width, height, rowBytes)));
+            bool rebuiltOverlay = EnsureTargetStaticOverlayAlpha(width, height);
+            if (rebuiltOverlay)
+                dirtyRect = null;
+
             EnsureBlurredFrame();
-            WriteableBitmap result = PreviewBlurProcessor.ComposeMaskedPreview(
-                _frameBitmap, _blurredFrame!, previewMask, null, null);
+            WriteableBitmap result = PreviewBlurProcessor.ComposeMaskedPreviewWithOverlay(
+                _frameBitmap,
+                _blurredFrame!,
+                _maskBitmap,
+                _targetStaticOverlayAlpha,
+                _ownsPreviewBitmap ? _previewBitmap : null,
+                dirtyRect);
             SetPreviewBitmap(result, ownsBitmap: true);
         }
         finally
         {
             _composingTargetPreview = false;
+        }
+    }
+
+    private bool EnsureTargetStaticOverlayAlpha(int width, int height)
+    {
+        Guid targetId = _selectedManualTarget!.Id;
+        if (_targetStaticOverlayFrame == _currentFrameIndex &&
+            _targetStaticOverlayTargetId == targetId &&
+            _targetStaticOverlayWidth == width &&
+            _targetStaticOverlayHeight == height &&
+            ReferenceEquals(_targetStaticOverlayProvider, _maskProvider))
+        {
+            return false;
+        }
+
+        int pixelCount = checked(width * height);
+        byte[]? overlayAlpha = null;
+
+        if (_maskProvider is FrameMaskProvider provider)
+        {
+            using WriteableBitmap? exact = provider.GetFinalMask(_currentFrameIndex);
+            if (exact != null)
+            {
+                overlayAlpha ??= new byte[pixelCount];
+                UnionBitmapAlphaInto(overlayAlpha, exact, width, height);
+            }
+
+            if (ManualMaskKeyframeTimeline.TryCloneEffectiveManualMask(
+                    provider, _currentFrameIndex, out WriteableBitmap inherited))
+            {
+                using (inherited)
+                {
+                    overlayAlpha ??= new byte[pixelCount];
+                    UnionBitmapAlphaInto(overlayAlpha, inherited, width, height);
+                }
+            }
+        }
+
+        foreach (Guid id in _manualTargets!.GetTargetIds())
+        {
+            if (id == targetId ||
+                !_manualTargets.TryResolveTargetMask(id, _currentFrameIndex,
+                    out ManualOverlayStoredKeyframe other))
+                continue;
+            if (other.Width != width || other.Height != height)
+                throw new InvalidOperationException("수동 얼굴 마스크 크기가 영상과 일치하지 않습니다.");
+            overlayAlpha ??= new byte[pixelCount];
+            byte[] otherAlpha = other.Alpha;
+            for (int i = 0; i < pixelCount; i++)
+            {
+                if (otherAlpha[i] > overlayAlpha[i])
+                    overlayAlpha[i] = otherAlpha[i];
+            }
+        }
+
+        _targetStaticOverlayAlpha = overlayAlpha;
+        _targetStaticOverlayFrame = _currentFrameIndex;
+        _targetStaticOverlayTargetId = targetId;
+        _targetStaticOverlayWidth = width;
+        _targetStaticOverlayHeight = height;
+        _targetStaticOverlayProvider = _maskProvider;
+        return true;
+    }
+
+    private static void UnionBitmapAlphaInto(byte[] destinationAlpha, WriteableBitmap bitmap, int width, int height)
+    {
+        if (bitmap.PixelSize.Width != width || bitmap.PixelSize.Height != height)
+            throw new InvalidOperationException("합성할 마스크 크기가 일치하지 않습니다.");
+
+        using var frame = bitmap.Lock();
+        unsafe
+        {
+            byte* basePtr = (byte*)frame.Address;
+            int stride = frame.RowBytes;
+            for (int y = 0; y < height; y++)
+            {
+                byte* row = basePtr + y * stride;
+                int dstRow = y * width;
+                for (int x = 0; x < width; x++)
+                {
+                    byte a = row[x * 4 + 3];
+                    if (a > destinationAlpha[dstRow + x])
+                        destinationAlpha[dstRow + x] = a;
+                }
+            }
         }
     }
 

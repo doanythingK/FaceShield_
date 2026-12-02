@@ -74,6 +74,7 @@ public partial class FramePreviewViewModel
             return;
         ReplaceEditorWithSelectedTarget();
         RestoreManualTargetUndo();
+        InvalidateTargetStaticOverlayCache();
         ComposeTargetPreview();
     }
 

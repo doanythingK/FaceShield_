@@ -47,6 +47,7 @@
                      Stroke="#FF64D2FF"
                      StrokeThickness="1.5"
                      Fill="Transparent"
+                     IsHitTestVisible="False"
                      IsVisible="False"/>
         </Canvas>
     </Grid>

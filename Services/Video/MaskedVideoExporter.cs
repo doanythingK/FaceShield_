@@ -241,9 +241,25 @@ public unsafe sealed class MaskedVideoExporter
         fixed (byte* _ = _temp)
         fixed (byte* __ = _blurred)
         {
-            var (rx0, ry0, rx1, ry1) = faces != null && faces.Count > 0
-                ? GetFaceBounds(faces, w, h)
-                : GetMaskBounds(maskData, maskStride, w, h);
+            var (rx0, ry0, rx1, ry1) = GetMaskBounds(maskData, maskStride, w, h);
+            if (faces != null && faces.Count > 0)
+            {
+                var (fx0, fy0, fx1, fy1) = GetFaceBounds(faces, w, h);
+                if (fx1 > fx0 && fy1 > fy0)
+                {
+                    if (rx1 <= rx0 || ry1 <= ry0)
+                    {
+                        rx0 = fx0; ry0 = fy0; rx1 = fx1; ry1 = fy1;
+                    }
+                    else
+                    {
+                        rx0 = Math.Min(rx0, fx0);
+                        ry0 = Math.Min(ry0, fy0);
+                        rx1 = Math.Max(rx1, fx1);
+                        ry1 = Math.Max(ry1, fy1);
+                    }
+                }
+            }
             if (rx1 <= rx0 || ry1 <= ry0)
                 return false;
 

@@ -48,7 +48,7 @@ public partial class FramePreviewViewModel : ViewModelBase, IDisposable
     private bool _maskDirty;
     private Point? _lastDrawPoint;
     private long _lastPreviewTick;
-    private const int PreviewThrottleMs = 40;
+    private const int PreviewThrottleMs = 16;
     private bool _hasDirtyRegion;
     private int _dirtyX0;
     private int _dirtyY0;
@@ -162,6 +162,7 @@ public partial class FramePreviewViewModel : ViewModelBase, IDisposable
             SetPreviewBitmap(null, ownsBitmap: false);
 
         _manualPreviewCache.Reset();
+        InvalidateTargetStaticOverlayCache();
         ResetBlurredFrame();
     }
 
@@ -291,8 +292,6 @@ public partial class FramePreviewViewModel : ViewModelBase, IDisposable
             OnPropertyChanged(nameof(CanTrackSelectedManualTarget));
         }
         RefreshPreview(force: true);
-        if (isTargetUndo)
-            ComposeTargetPreview();
     }
 
     public void OnPointerPressed(Point point)
@@ -356,6 +355,11 @@ public partial class FramePreviewViewModel : ViewModelBase, IDisposable
 
             byte* basePtr = (byte*)fb.Address;
             int stride = fb.RowBytes;
+            bool isBrush = CurrentMode == EditMode.Brush;
+            double innerRadius = radius <= 3 ? radius * 0.5 : radius * 0.65;
+            double featherWidth = Math.Max(1.0, radius - innerRadius);
+            int radiusSq = radius * radius;
+            double innerRadiusSq = innerRadius * innerRadius;
 
             void DrawCircleAt(int x, int y)
             {
@@ -370,22 +374,43 @@ public partial class FramePreviewViewModel : ViewModelBase, IDisposable
                 for (int yy = y0; yy <= y1; yy++)
                 {
                     byte* row = basePtr + yy * stride;
+                    int dy = yy - y;
+                    int dySq = dy * dy;
                     for (int xx = x0; xx <= x1; xx++)
                     {
                         int dx = xx - x;
-                        int dy = yy - y;
-                        if (dx * dx + dy * dy > radius * radius) continue;
+                        int distSq = dx * dx + dySq;
+                        if (distSq > radiusSq) continue;
 
-                        byte* p = row + xx * 4;
-
-                        if (CurrentMode == EditMode.Brush)
+                        byte brushAlpha;
+                        if (distSq <= innerRadiusSq)
                         {
-                            p[0] = 255; p[1] = 255; p[2] = 255; p[3] = 255;
+                            brushAlpha = 255;
                         }
                         else
                         {
-                            p[0] = 0; p[1] = 0; p[2] = 0; p[3] = 0;
+                            double t = Math.Clamp((Math.Sqrt(distSq) - innerRadius) / featherWidth, 0.0, 1.0);
+                            double smooth = 1.0 - (t * t * (3.0 - 2.0 * t));
+                            brushAlpha = (byte)Math.Clamp((int)Math.Round(smooth * 255.0), 0, 255);
+                            if (brushAlpha == 0) continue;
                         }
+
+                        byte* p = row + xx * 4;
+                        byte nextAlpha;
+                        if (isBrush)
+                        {
+                            nextAlpha = brushAlpha > p[3] ? brushAlpha : p[3];
+                        }
+                        else
+                        {
+                            byte remaining = (byte)(255 - brushAlpha);
+                            nextAlpha = remaining < p[3] ? remaining : p[3];
+                        }
+
+                        p[0] = nextAlpha;
+                        p[1] = nextAlpha;
+                        p[2] = nextAlpha;
+                        p[3] = nextAlpha;
                     }
                 }
             }
@@ -399,7 +424,7 @@ public partial class FramePreviewViewModel : ViewModelBase, IDisposable
             }
             else
             {
-                double step = Math.Max(1.0, radius * 0.5);
+                double step = Math.Max(1.0, radius * 0.25);
                 int steps = Math.Max(1, (int)Math.Ceiling(dist / step));
                 double stepX = dxLine / steps;
                 double stepY = dyLine / steps;
@@ -435,12 +460,6 @@ public partial class FramePreviewViewModel : ViewModelBase, IDisposable
             _lastPreviewTick = Environment.TickCount64;
         }
 
-        IReadOnlyList<Rect>? faces = null;
-        if (_maskProvider is FrameMaskProvider provider &&
-            _currentFrameIndex >= 0 &&
-            provider.TryGetFaceMaskData(_currentFrameIndex, out var data))
-            faces = data.Faces;
-
         // Editable pixels remain manual-only. Reuse this frame's Auto raster and
         // preview union; brush updates touch only the changed rectangle.
         Rect? dirtyRect = null;
@@ -448,6 +467,22 @@ public partial class FramePreviewViewModel : ViewModelBase, IDisposable
             dirtyRect = new Rect(_dirtyX0, _dirtyY0,
                 Math.Max(0, _dirtyX1 - _dirtyX0 + 1),
                 Math.Max(0, _dirtyY1 - _dirtyY0 + 1));
+
+        // When a manual target is active, compose directly against the cached static
+        // overlay (Auto + legacy + other targets) in a single dirty-rect pass.
+        if (_manualTargets != null && _selectedManualTarget != null)
+        {
+            if (!_replacingTargetMask)
+                ComposeTargetPreview(dirtyRect);
+            _hasDirtyRegion = false;
+            return;
+        }
+
+        IReadOnlyList<Rect>? faces = null;
+        if (_maskProvider is FrameMaskProvider provider &&
+            _currentFrameIndex >= 0 &&
+            provider.TryGetFaceMaskData(_currentFrameIndex, out var data))
+            faces = data.Faces;
 
         WriteableBitmap previewMask = _maskBitmap;
         if (_manualMaskKeyframesEnabled &&

@@ -11,5 +11,9 @@ public partial class FramePreviewViewModel
             : -1;
 
     // A face selection can change without a subsequent exact frame seek.
-    internal void RefreshManualTargetPreview() => ComposeTargetPreview();
+    internal void RefreshManualTargetPreview()
+    {
+        InvalidateTargetStaticOverlayCache();
+        ComposeTargetPreview();
+    }
 }

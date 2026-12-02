@@ -48,15 +48,26 @@ public partial class FramePreviewView : UserControl
         {
             _isStrokeActive = true;
             CapturePointerToInputLayer(sender, e);
+            e.Handled = true;
         }
     }
 
     private void OnPointerMoved(object? sender, PointerEventArgs e)
     {
         UpdateBrushCursor(e);
+        var point = e.GetCurrentPoint(this);
         if (_isStrokeActive)
         {
-            if (!Forward(e))
+            if (e.Pointer.Type == PointerType.Mouse && !point.Properties.IsLeftButtonPressed)
+            {
+                ForceReleaseStrokeFromLastPoint();
+                _isStrokeActive = false;
+                _lastImagePoint = null;
+                e.Pointer.Capture(null);
+                return;
+            }
+
+            if (!Forward(e, clampToImage: true))
             {
                 ForceReleaseStrokeFromLastPoint();
                 _isStrokeActive = false;
@@ -66,7 +77,7 @@ public partial class FramePreviewView : UserControl
             return;
         }
 
-        if (e.GetCurrentPoint(this).Properties.IsLeftButtonPressed && Forward(e, isPressed: true))
+        if (point.Properties.IsLeftButtonPressed && Forward(e, isPressed: true))
         {
             _isStrokeActive = true;
             CapturePointerToInputLayer(sender, e);
@@ -83,11 +94,17 @@ public partial class FramePreviewView : UserControl
             _isStrokeActive = false;
             _lastImagePoint = null;
             e.Pointer.Capture(null);
+            e.Handled = true;
         }
     }
 
     private void OnPointerExited(object? sender, PointerEventArgs e)
     {
+        if (_isStrokeActive && e.Pointer.Captured != null)
+        {
+            SetBrushCursorVisible(false);
+            return;
+        }
         if (_isStrokeActive)
         {
             ForceReleaseStrokeFromLastPoint();
@@ -281,7 +298,18 @@ public partial class FramePreviewView : UserControl
 
     private void OnViewModelPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
     {
-        if (e.PropertyName == nameof(FramePreviewViewModel.DetectionRects) ||
+        if (e.PropertyName == nameof(FramePreviewViewModel.PreviewBitmap))
+        {
+            // WriteableBitmap in-place pixel updates keep the same object reference,
+            // so Avalonia Image.Source binding will not repaint without an explicit invalidate.
+            this.FindControl<Image>("FrameImage")?.InvalidateVisual();
+        }
+        else if (e.PropertyName == nameof(FramePreviewViewModel.ShowBrushCursor))
+        {
+            if (_vm != null && !_vm.ShowBrushCursor)
+                SetBrushCursorVisible(false);
+        }
+        else if (e.PropertyName == nameof(FramePreviewViewModel.DetectionRects) ||
             e.PropertyName == nameof(FramePreviewViewModel.ShowDetectionOverlay) ||
             e.PropertyName == nameof(FramePreviewViewModel.FrameBitmap))
         {
@@ -328,8 +356,8 @@ public partial class FramePreviewView : UserControl
         double renderW = imgW * scale;
         double renderH = imgH * scale;
 
-        double offsetX = (img.Bounds.Width - renderW) / 2;
-        double offsetY = (img.Bounds.Height - renderH) / 2;
+        double offsetX = img.Bounds.X + (img.Bounds.Width - renderW) / 2;
+        double offsetY = img.Bounds.Y + (img.Bounds.Height - renderH) / 2;
 
         canvas.Children.Clear();
         canvas.IsVisible = true;
