@@ -125,6 +125,8 @@ namespace FaceShield.ViewModels.Pages
                 videoPath,
                 initializationToken);
             FrameList.SetUserNavigationGuard(() => ToolPanel.CanEditWorkspace);
+            if (mode == WorkspaceMode.Manual)
+                ToolPanel.CurrentMode = EditMode.Brush;
             FramePreview = new FramePreviewViewModel(ToolPanel, _maskProvider);
             _issueReview = new IssueReviewCoordinator(
                 _maskProvider,

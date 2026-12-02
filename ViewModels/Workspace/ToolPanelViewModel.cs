@@ -17,8 +17,9 @@ namespace FaceShield.ViewModels.Workspace
 
     public partial class ToolPanelViewModel : ViewModelBase
     {
-        private const int DefaultBrushDiameter = 16;
-        private const int MaxBrushDiameterValue = DefaultBrushDiameter * 5;
+        private const int MinBrushDiameterValue = 12;
+        private const int DefaultBrushDiameter = 32;
+        private const int MaxBrushDiameterValue = 160;
         private const int DefaultBlurRadius = 28;
         private const int MinBlurRadiusValue = 6;
         private const int MaxBlurRadiusValue = 40;
@@ -74,7 +75,7 @@ namespace FaceShield.ViewModels.Workspace
         [ObservableProperty]
         private int blurRadius = DefaultBlurRadius;
 
-        public int MinBrushDiameter => DefaultBrushDiameter;
+        public int MinBrushDiameter => MinBrushDiameterValue;
         public int MaxBrushDiameter => MaxBrushDiameterValue;
         public int MinBlurRadius => MinBlurRadiusValue;
         public int MaxBlurRadius => MaxBlurRadiusValue;
@@ -139,9 +140,13 @@ namespace FaceShield.ViewModels.Workspace
         private void SetAuto()
         {
             if (!CanEditWorkspace || ManualTargetExportGuard?.Invoke() == false)
+            {
+                OnPropertyChanged(nameof(CurrentMode));
                 return;
+            }
             EditMode previousMode = CurrentMode;
             CurrentMode = EditMode.Auto;
+            OnPropertyChanged(nameof(CurrentMode));
             AutoRequested?.Invoke(previousMode);
         }
 
@@ -150,6 +155,7 @@ namespace FaceShield.ViewModels.Workspace
         {
             if (!CanEditWorkspace) return;
             CurrentMode = EditMode.Manual;
+            OnPropertyChanged(nameof(CurrentMode));
         }
 
         [RelayCommand]
@@ -157,6 +163,7 @@ namespace FaceShield.ViewModels.Workspace
         {
             if (!CanEditWorkspace) return;
             CurrentMode = EditMode.Brush;
+            OnPropertyChanged(nameof(CurrentMode));
         }
 
         [RelayCommand]
@@ -164,6 +171,7 @@ namespace FaceShield.ViewModels.Workspace
         {
             if (!CanEditWorkspace) return;
             CurrentMode = EditMode.Eraser;
+            OnPropertyChanged(nameof(CurrentMode));
         }
 
         [RelayCommand]
